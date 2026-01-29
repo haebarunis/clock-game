@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>초등 수학 - 시계 숫자 맞추기</title>
+    <style>
+        body { font-family: 'Nanum Gothic', sans-serif; display: flex; flex-direction: column; align-items: center; background-color: #f7f9fc; margin: 0; padding: 10px; overflow: hidden; touch-action: none; user-select: none; }
+        h2 { color: #2c3e50; margin: 10px 0; font-size: 1.3rem; }
+        
+        /* 시계판: 비율 최적화 */
+        #clock-container { position: relative; width: 320px; height: 320px; border: 10px solid #ff9800; border-radius: 50%; background: white; margin-bottom: 20px; box-shadow: 0 10px 20px rgba(0,0,0,0.1); }
+        .number-slot { position: absolute; width: 45px; height: 45px; border: 2px dashed #ddd; border-radius: 50%; display: flex; justify-content: center; align-items: center; transform: translate(-50%, -50%); color: transparent; font-weight: bold; font-size: 1.2rem; }
+        .slot-correct { border: 3px solid #4caf50 !important; background-color: #e8f5e9 !important; color: #2e7d32 !important; box-shadow: 0 0 10px #4caf50; animation: pop 0.3s ease; }
+
+        /* 숫자 보관함: 정돈된 배치 */
+        #numbers-bank { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; width: 95%; max-width: 400px; padding: 15px; border: 2px solid #fb8c00; border-radius: 20px; background: #fffde7; min-height: 110px; }
+        .draggable-number { width: 45px; height: 45px; background: #fff; border: 2px solid #ffca28; border-radius: 50%; display: flex; justify-content: center; align-items: center; cursor: move; font-weight: bold; font-size: 1.2rem; box-shadow: 0 4px 6px rgba(0,0,0,0.1); touch-action: none; position: relative; z-index: 10; }
+
+        /* 시계 바늘 */
+        .hand { position: absolute; bottom: 50%; left: 50%; transform-origin: bottom; border-radius: 10px; z-index: 2; pointer-events: none; }
+        .hour-hand { width: 8px; height: 75px; background: #333; }
+        .minute-hand { width: 4px; height: 110px; background: #f44336; }
+        .center-dot { position: absolute; top: 50%; left: 50%; width: 16px; height: 16px; background: #333; border-radius: 50%; transform: translate(-50%, -50%); z-index: 5; }
+
+        @keyframes pop { 0% { transform: translate(-50%, -50%) scale(1.2); } 100% { transform: translate(-50%, -50%) scale(1); } }
+        canvas#confetti { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 100; }
+        button { padding: 10px 25px; font-size: 1rem; cursor: pointer; background: #ff9800; color: white; border: none; border-radius: 30px; margin-top: 15px; font-weight: bold; box-shadow: 0 4px #e68900; }
+    </style>
+</head>
+<body>
+
+    <h2>⏰ 시계에 숫자를 넣어 완성해봐요!</h2>
+
+    <div id="clock-container">
+        <div class="center-dot"></div>
+        <div class="hand hour-hand" style="transform: translateX(-50%) rotate(90deg);"></div>
+        <div class="hand minute-hand" style="transform: translateX(-50%) rotate(0deg);"></div>
+        </div>
+
+    <div id="numbers-bank"></div>
+
+    <button onclick="location.reload()">다시 하기</button>
+    <canvas id="confetti"></canvas>
+
+    <script>
+        const container = document.getElementById('clock-container');
+        const bank = document.getElementById('numbers-bank');
+        const canvas = document.getElementById('confetti');
+        const ctx = canvas.getContext('2d');
+
+        // 1. 정확한 비율로 슬롯 배치 (삼각함수 이용) 
+        const radius = 130; // 중심으로부터의 거리
+        const centerX = 160;
+        const centerY = 160;
+
+        for (let i = 1; i <= 12; i++) {
+            const angle = (i * 30 - 90) * (Math.PI / 180); // 12시 방향부터 시작하도록 조정
+            const x = centerX + radius * Math.cos(angle);
+            const y = centerY + radius * Math.sin(angle);
+
+            const slot = document.createElement('div');
+            slot.className = 'number-slot';
+            slot.style.left = `${x}px`;
+            slot.style.top = `${y}px`;
+            slot.dataset.val = i;
+            container.appendChild(slot);
+        }
+
+        // 2. 숫자 카드 생성 (뒤죽박죽 섞기) [cite: 3-16]
+        const nums = [1,2,3,4,5,6,7,8,9,10,11,12].sort(() => Math.random() - 0.5);
+        nums.forEach(i => {
+            const num = document.createElement('div');
+            num.className = 'draggable-number';
+            num.innerText = i;
+            num.onmousedown = num.ontouchstart = dragStart;
+            bank.appendChild(num);
+        });
+
+        // 3. 드래그 앤 드롭 로직 (통합 지원)
+        let activeItem = null;
+        let shiftX, shiftY;
+
+        function dragStart(e) {
+            activeItem = e.target;
+            const event = e.type === 'touchstart' ? e.touches[0] : e;
+            const rect = activeItem.getBoundingClientRect();
+            shiftX = event.clientX - rect.left;
+            shiftY = event.clientY - rect.top;
+
+            activeItem.style.position = 'fixed';
+            activeItem.style.width = '45px';
+            activeItem.style.height = '45px';
+            moveAt(event.clientX, event.clientY);
+
+            document.onmousemove = document.ontouchmove = (e) => {
+                const moveEv = e.type === 'touchmove' ? e.touches[0] : e;
+                if(e.type === 'touchmove') e.preventDefault();
+                moveAt(moveEv.clientX, moveEv.clientY);
+            };
+
+            document.onmouseup = document.ontouchend = () => {
+                const rect = activeItem.getBoundingClientRect();
+                activeItem.style.display = 'none';
+                const elemBelow = document.elementFromPoint(rect.left + 22, rect.top + 22);
+                activeItem.style.display = 'flex';
+
+                const slot = elemBelow?.closest('.number-slot');
+                if (slot && slot.dataset.val === activeItem.innerText) {
+                    slot.innerText = activeItem.innerText;
+                    slot.classList.add('slot-correct');
+                    activeItem.remove();
+                    triggerFireworks(); // 정답 시 폭죽!
+                } else {
+                    activeItem.style.position = 'relative';
+                    activeItem.style.left = 'auto'; activeItem.style.top = 'auto';
+                }
+                document.onmousemove = document.ontouchmove = null;
+                document.onmouseup = document.ontouchend = null;
+                activeItem = null;
+            };
+        }
+
+        function moveAt(clientX, clientY) {
+            activeItem.style.left = clientX - shiftX + 'px';
+            activeItem.style.top = clientY - shiftY + 'px';
+        }
+
+        // 4. 화려한 폭죽 효과
+        let particles = [];
+        function triggerFireworks() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            for (let i = 0; i < 30; i++) {
+                particles.push({
+                    x: window.innerWidth / 2, y: window.innerHeight / 2,
+                    vx: (Math.random() - 0.5) * 10, vy: (Math.random() - 0.5) * 10 - 5,
+                    size: Math.random() * 6 + 4, color: `hsl(${Math.random() * 360}, 100%, 50%)`,
+                    life: 100
+                });
+            }
+        }
+
+        function updateParticles() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            particles.forEach((p, i) => {
+                p.x += p.vx; p.y += p.vy; p.vy += 0.2; p.life--;
+                ctx.fillStyle = p.color;
+                ctx.fillRect(p.x, p.y, p.size, p.size);
+                if (p.life <= 0) particles.splice(i, 1);
+            });
+            requestAnimationFrame(updateParticles);
+        }
+        updateParticles();
+    </script>
+</body>
+</html>
